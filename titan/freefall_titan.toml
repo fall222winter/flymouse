@@ -1,0 +1,26 @@
+# Freefall Windows Suite client configuration (no API keys stored here).
+# Copy to titan/freefall_titan.toml and customize if needed.
+provider = "openai-compatible:qwen4-35b-a3b"
+decider = "local"
+confirmations = false
+risk_check = "off"
+risk_fast_path = true
+coordinate_space = "pixels"
+max_edge = 1280
+fps = 10.0
+jpeg_quality = 80
+change_threshold = 0.35
+app_response_timeout_s = 0.35
+
+# Optional 30 Hz pointer-grounding lane (set pointer = "off" if not running a pointer server)
+pointer = "dexter"
+dexter_url = "ws://127.0.0.1:17862/ws"
+pointer_max_seconds = 6.0
+pointer_max_presses = 2
+
+max_turns = 10
+max_seconds = 300.0
+stt = "whisper-local"
+log_sessions = false
+data_dir = "./data"
+runs_dir = "./runs"

@@ -1,0 +1,11 @@
+--- amphionlive1/batched_server.py	2026-12-26 22:10:19.000000000 +0800
++++ amphionlive1/batched_server.py	2026-12-28 17:20:19.043229944 +0800
+@@ -450,6 +450,8 @@
+ 
+         hold = hold_for_session(self.args, self.decode_settings(overrides))
+         asr = delegate_text.for_session(self.args, first)
++        if asr is not None:
++            asr.on_refined = lambda ev: emit([ev])
+         sender = asyncio.create_task(self._send(ws, out, ready, closed, sid, recorder, greeting_result, hold, asr))
+         try:
+             await asyncio.wait({asyncio.ensure_future(ready.wait()), asyncio.ensure_future(closed.wait())},

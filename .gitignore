@@ -1,0 +1,51 @@
+# Secrets & local configs
+.env
+.env.*
+cloud/.env*
+*.key
+*.pem
+
+# Runtime artifacts, logs, databases, private research
+runs/
+data/
+backups/
+.agent/
+*.sqlite
+*.db
+*.log
+*.jsonl
+
+# Model weights, audio samples, installers & compiled binaries
+app/
+安装包/
+titan/voice_lib/
+*.gguf
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.bin
+*.nemo
+*.onnx
+*.msi
+*.exe
+*.dll
+*.pyd
+*.so
+*.dylib
+*.wav
+*.mp3
+*.zip
+*.tar.gz
+titan/hud/cua_cursor_2x.png
+
+# Python & IDE caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

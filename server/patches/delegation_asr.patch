@@ -1,0 +1,192 @@
+--- amphionlive1/delegation_asr.py	2026-12-26 22:10:19.000000000 +0800
++++ amphionlive1/delegation_asr.py	2026-12-28 21:50:00.539383223 +0800
+@@ -88,17 +88,20 @@
+     first: int | None
+     caption: str
+     created: float
++    utterance_id: int = 0
+     status: str = 'pending'
+     text: str = ''
+ 
+ 
+ class DelegationASR:
+-    def __init__(self, path, *, enabled=True):
++    def __init__(self, path, *, enabled=True, on_refined=None):
+         self.path = path
+         self.enabled = enabled
++        self.on_refined = on_refined
+         self.pending_tools = None
+         self.audio = bytearray()
+         self.cursor = self.floor = 0
++        self.seq = 0
+         self.opened = self.latest = self.tail = self.repeat = None
+         self.blocked = False
+         self.pending = set()
+@@ -135,13 +138,29 @@
+             self.blocked = False
+             self.audio.clear()
+ 
++    def _emit_terminal(self, ev):
++        if self.on_refined is None:
++            return
++        try:
++            self.on_refined(ev)
++        except Exception:
++            pass
++
++    def _emit_terminal_soon(self, ev):
++        if self.on_refined is None:
++            return
++        try:
++            asyncio.get_running_loop().call_soon(self._emit_terminal, ev)
++        except RuntimeError:
++            self._emit_terminal(ev)
++
+     def _caption(self, frame):
+         self.repeat = None
+         if frame.get('final') is not True:
+             if (frame.get('delta') or frame.get('snapshot')) and self.opened is None:
+                 self.latest = None
+                 self.opened = self.cursor
+-            return
++            return None
+ 
+         end, first, floor = self.cursor, self.opened, self.floor
+         previous, blocked = self.tail, self.blocked
+@@ -149,47 +168,104 @@
+         self.blocked = False
+         self.floor = end
+         caption = (frame.get('text') or '').strip()
+-        if blocked or not caption or len(self.pending) >= 2:
+-            return
++        if not caption:
++            return None
++
++        self.seq += 1
++        uid = self.seq
++        clean_cap = caption[:MAX_TEXT]
++
++        skip_reason = None
++        if blocked:
++            skip_reason = 'blocked'
++        elif len(self.pending) >= 2:
++            skip_reason = 'busy'
++
+         start = max(floor, 0, first - 5 * SR if first is not None else end - MAX_SAMPLES)
+         if first is not None and first >= end - MAX_SAMPLES + 2 * SR:
+             start = max(start, end - MAX_SAMPLES)
+         split = None
+         # A native final can split continuous speech. Only retry an unused, still-voiced tail.
+-        if (previous and previous.status == 'open_audio' and previous.end == floor
++        if (skip_reason is None and previous and previous.status == 'open_audio' and previous.end == floor
+                 and previous.first is not None and first is not None and end - previous.start <= MAX_SAMPLES):
+             start, first = previous.start, previous.first
+             split = floor - start
+-        if not SR // 5 <= end - start <= len(self.audio) // 2:
+-            return
+-        turn = self.latest = self.tail = Turn(start, end, first, caption[:MAX_TEXT], time.monotonic())
++
++        if skip_reason is None and not (SR // 5 <= end - start <= len(self.audio) // 2):
++            skip_reason = 'audio_short'
++
++        if skip_reason is not None:
++            self._emit_terminal_soon({
++                'type': 'user.text.refine_skipped',
++                'utterance_id': uid,
++                'caption': clean_cap,
++                'reason': skip_reason,
++            })
++            return uid
++
++        turn = self.latest = self.tail = Turn(start, end, first, clean_cap, time.monotonic(), utterance_id=uid)
+         raw = bytes(self.audio[-2 * (end - start):])
+         task = asyncio.create_task(self._finish(turn, raw, split))
+         self.pending.add(task)
+         task.add_done_callback(self.pending.discard)
++        return uid
+ 
+     async def _finish(self, turn, raw, split):
++        emitted = False
++        skip_reason = 'unknown'
+         try:
+             offset = max(0, turn.first - turn.start) if turn.first is not None else 0
+             result = await asyncio.wait_for(recognize(self.path, raw, offset), timeout=1.65)
+-            if result.get('status') not in ('ok', 'open_audio'):
++            st = str(result.get('status') or 'unknown')
++            if st not in ('ok', 'open_audio'):
++                skip_reason = st
+                 return
+             begin, end = result['begin'], result['end']
+             if not 0 <= begin < end <= len(raw) // 2:
++                skip_reason = 'invalid_bounds'
+                 return
+             # VAD pads both sides by 160 ms. Require one span containing real speech across the split.
+             if split is not None and not any(
+                     0 <= lo < split - 0.16 * SR and split + 0.16 * SR < hi <= len(raw) // 2
+                     for lo, hi in result.get('spans', [])):
++                skip_reason = 'split_mismatch'
+                 return
+             text = result.get('text', '')
+             if not isinstance(text, str) or len(text) > MAX_TEXT:
++                skip_reason = 'invalid_text'
+                 return
+             turn.text = text.strip()
+-            turn.status = result['status']
+-        except (OSError, asyncio.TimeoutError, ValueError, TypeError, AttributeError, KeyError, RecursionError):
+-            # A missing, overloaded or incompatible side worker must never stop the conversation.
+-            return
++            turn.status = st
++            if st != 'ok':
++                skip_reason = st
++                return
++            if not turn.text:
++                skip_reason = 'empty'
++                return
++            if not _compatible(turn.caption, turn.caption, turn.text):
++                skip_reason = 'incompatible'
++                return
++            if turn.utterance_id > 0:
++                self._emit_terminal({
++                    'type': 'user.text.refined',
++                    'utterance_id': turn.utterance_id,
++                    'caption': turn.caption,
++                    'text': turn.text,
++                    'source': 'qwen_asr',
++                })
++                emitted = True
++        except asyncio.TimeoutError:
++            skip_reason = 'timeout'
++        except (OSError, ValueError, TypeError, AttributeError, KeyError, RecursionError) as exc:
++            skip_reason = type(exc).__name__
++        finally:
++            if not emitted and turn.utterance_id > 0:
++                self._emit_terminal({
++                    'type': 'user.text.refine_skipped',
++                    'utterance_id': turn.utterance_id,
++                    'caption': turn.caption,
++                    'reason': skip_reason,
++                })
+ 
+     def outgoing(self, frame):
+         kind = frame.get('type')
+@@ -200,7 +276,9 @@
+         if not self.enabled:
+             return frame
+         if kind == 'user.text':
+-            self._caption(frame)
++            uid = self._caption(frame)
++            if isinstance(uid, int) and uid > 0 and frame.get('final') is True:
++                return {**frame, 'utterance_id': uid}
+         elif kind == 'reply.started' and self.opened is None:
+             self.tail = None
+         elif kind == 'tool_call' and frame.get('name') == 'delegate':
+@@ -217,8 +295,7 @@
+ 
+         turn, repeat = self.latest, self.repeat
+         self.latest = self.tail = self.repeat = None
+-        if self.opened is not None:
+-            self.blocked = True   # the first call went out before its caption finished
++        # Never block upcoming user.text refinement on 4B premature tool_call.
+         # Send identical words on an echoed call so client-side deduplication still works.
+         now = time.monotonic()
+         if repeat and repeat[0] == original and now - repeat[2] <= MAX_AGE:

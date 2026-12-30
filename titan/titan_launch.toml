@@ -1,0 +1,6 @@
+# Freefall → Titan；无密钥。四个模型参数在下次模型启动时生效。
+ctx_size = 16488
+reasoning = "on"
+reasoning_budget = 256
+image_max_tokens = 2048
+front_steps = 200

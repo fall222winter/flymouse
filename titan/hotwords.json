@@ -1,0 +1,27 @@
+{
+  "asr_context": "常用专有名词：Qwen、Qwen4、Qwen3-ASR、Freefall、Skydive、Dexter、AmphionLive、Titan、Chrome、Edge、PDFgear、PowerShell、GitHub、Cursor、VSCode、Termux、流式听写、听写直通、自动控制理论、传递函数、用量限额、热转向、预演、实操、双3090显卡。",
+  "replacements": {
+    "刘氏听写": "流式听写",
+    "流逝听写": "流式听写",
+    "留史听写": "流式听写",
+    "鲲模型": "Qwen模型",
+    "昆模型": "Qwen模型",
+    "千问模型": "Qwen模型",
+    "CROM": "Chrome",
+    "克罗姆": "Chrome",
+    "皮迪艾夫": "PDF",
+    "批地爱夫": "PDF",
+    "PDF给尔": "PDFgear",
+    "PDF吉尔": "PDFgear",
+    "丝凯戴夫": "Skydive",
+    "斯凯戴夫": "Skydive",
+    "福利佛": "Freefall",
+    "戴克斯特": "Dexter",
+    "闲卡": "显卡",
+    "三千零九十显卡": "3090显卡",
+    "双三千零九十显卡": "双3090显卡",
+    "用量泄格": "用量限额",
+    "用量限格": "用量限额",
+    "音量限额": "用量限额"
+  }
+}
